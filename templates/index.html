@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Quiz Builder</title>
+    <!-- Bootstrap 4 and Font Awesome, loaded from the internet through CDN links -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css"
+        integrity="sha384-xOolHFLEh07PJGoPkLv1IbcEPTNtaed2xpHsD9ESMhqIYd0nLMwNLD69Npy4HI+N" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.7.2/css/all.min.css"
+        integrity="sha384-nRgPTkuX86pH8yjPJUAFuASXQSSl2/bBUiNV47vSYpKFxHJhbcrGnmlYpYJMeD7a" crossorigin="anonymous">
+    <style>
+        .container {
+            max-width: 720px;
+        }
+
+        .card {
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+        }
+
+        .option {
+            text-align: left;
+            white-space: normal;
+        }
+
+        .option:disabled {
+            opacity: 1;
+        }
+    </style>
+</head>
+
+<body class="bg-light">
+    <div class="container py-4">
+        <h1 class="mb-3">Quiz Builder</h1>
+        <div id="error" class="alert alert-danger d-none" role="alert"></div>
+
+        <!-- Screen 1: the player builds a quiz -->
+        <form id="setup" class="card card-body">
+            <div class="form-group">
+                <label for="name">Your name</label>
+                <input id="name" class="form-control" maxlength="30" placeholder="Optional">
+            </div>
+            <fieldset class="form-group">
+                <legend class="h6">Topics <span class="text-muted font-weight-normal">(leave empty for a mix of
+                        all)</span></legend>
+                <div class="row">
+                    {% for id, label in topics.items() %}
+                    <div class="col-sm-6">
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input" name="topic" value="{{ id }}"
+                                id="{{ id }}">
+                            <label class="custom-control-label" for="{{ id }}">{{ label }}</label>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <div class="form-row">
+                <div class="form-group col-sm-6">
+                    <label for="difficulty">Difficulty</label>
+                    <select id="difficulty" class="custom-select">
+                        <option value="">Mixed</option>
+                        {% for level in difficulties %}<option value="{{ level }}">{{ level|title }}</option>{% endfor
+                        %}
+                    </select>
+                </div>
+                <div class="form-group col-sm-6">
+                    <label for="count">Number of questions</label>
+                    <select id="count" class="custom-select">
+                        {% for n in counts %}<option {% if n==10 %}selected{% endif %}>{{ n }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <button id="start" class="btn btn-primary btn-lg">Start quiz</button>
+        </form>
+
+        <!-- Screen 2: the quiz itself -->
+        <div id="quiz" class="card card-body d-none">
+            <div class="d-flex justify-content-between mb-2">
+                <span id="position"></span>
+                <strong>Score: <span id="score">0</span></strong>
+                <span><i class="fa-solid fa-clock" aria-hidden="true"></i> <span id="time"></span>s</span>
+            </div>
+            <div class="progress mb-3" style="height: 8px">
+                <div id="progress" class="progress-bar"></div>
+            </div>
+            <p class="mb-2">
+                <span id="topic" class="badge badge-primary"></span>
+                <span id="level" class="badge badge-secondary text-capitalize"></span>
+            </p>
+            <h2 id="question" class="h4 mb-3" tabindex="-1"></h2>
+            <div id="options"></div>
+            <p id="feedback" class="font-weight-bold mt-2 mb-3" role="status"></p>
+            <button id="next" type="button" class="btn btn-primary d-none"></button>
+        </div>
+
+        <!-- Screen 3: the result -->
+        <div id="result" class="card card-body d-none">
+            <h2 id="headline" class="h3" tabindex="-1"></h2>
+            <p id="message"></p>
+            <h3 class="h5">Your score by topic</h3>
+            <ul id="by-topic" class="list-group mb-4"></ul>
+            <h3 class="h5">Review your answers</h3>
+            <ul id="review" class="list-group mb-4"></ul>
+            <button id="practise" type="button" class="btn btn-primary mb-2">Practise my weak topics</button>
+            <button id="again" type="button" class="btn btn-outline-primary">Build a new quiz</button>
+        </div>
+
+        <p class="text-muted small mt-3">Questions from <a href="https://the-trivia-api.com" target="_blank"
+                rel="noopener">The Trivia API</a> (CC BY-NC 4.0)</p>
+    </div>
+
+    <script>
+        const SECONDS = {{seconds}};
+        const el = id => document.getElementById(id);
+        let quiz = {};       // The quiz being played: its id, total, score and current question.
+        let timer = null;
+
+        function showScreen(name) {
+            for (const screen of ["setup", "quiz", "result"]) {
+                el(screen).classList.toggle("d-none", screen !== name);
+            }
+        }
+
+        function showError(message) {
+            el("error").textContent = message;
+            el("error").classList.toggle("d-none", !message);
+        }
+
+        // Talk to Python in the background, so the page never reloads.
+        async function send(address, data) {
+            let response, reply;
+            try {
+                response = await fetch(address, {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify(data),
+                });
+                reply = await response.json();
+            } catch {
+                throw new Error("Could not reach the app. Please check that it is still running.");
+            }
+            if (!response.ok) throw new Error(reply.error);
+            return reply;
+        }
+
+        async function startQuiz(topics) {
+            showError("");
+            el("start").disabled = el("practise").disabled = true;
+            try {
+                const reply = await send("/start", {
+                    topics: topics,
+                    difficulty: el("difficulty").value,
+                    count: Number(el("count").value),
+                });
+                quiz = {id: reply.quiz_id, total: reply.total};
+                el("score").textContent = 0;
+                el("progress").style.width = "0%";
+                showScreen("quiz");
+                showQuestion(reply.question);
+            } catch (error) {
+                showError(error.message);
+            }
+            el("start").disabled = el("practise").disabled = false;
+        }
+
+        function showQuestion(question) {
+            quiz.question = question;
+            el("position").textContent = `Question ${question.number} of ${quiz.total}`;
+            el("topic").textContent = question.topic;
+            el("level").textContent = question.difficulty;
+            el("question").textContent = question.text;
+            el("feedback").textContent = "";
+            el("next").classList.add("d-none");
+
+            el("options").replaceChildren(...question.options.map(option => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "btn btn-outline-dark btn-block option";
+                button.textContent = option;
+                button.onclick = () => submitAnswer(option);
+                return button;
+            }));
+            el("question").focus();
+            startTimer();
+        }
+
+        function startTimer() {
+            clearInterval(timer);
+            const end = Date.now() + SECONDS * 1000;
+            el("time").textContent = SECONDS;
+            timer = setInterval(() => {
+                const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+                el("time").textContent = left;
+                if (left === 0) submitAnswer(null);
+            }, 250);
+        }
+
+        async function submitAnswer(choice) {
+            clearInterval(timer);
+            showError("");
+            const buttons = [...el("options").children];
+            buttons.forEach(button => button.disabled = true);
+
+            let reply;
+            try {
+                reply = await send("/answer", {quiz_id: quiz.id, number: quiz.question.number, choice: choice});
+            } catch (error) {
+                showError(error.message);
+                showScreen("setup");
+                return;
+            }
+
+            // Update the colours, score and progress straight away.
+            for (const button of buttons) {
+                if (button.textContent === reply.answer) button.className = "btn btn-success btn-block option";
+                else if (button.textContent === choice) button.className = "btn btn-danger btn-block option";
+            }
+            if (reply.correct) el("feedback").textContent = "Correct!";
+            else el("feedback").textContent = `${choice === null ? "Time is up." : "Not quite."} The answer is ${reply.answer}.`;
+            el("score").textContent = quiz.score = reply.score;
+            el("progress").style.width = `${100 * quiz.question.number / quiz.total}%`;
+
+            el("next").textContent = reply.question ? "Next question" : "See my result";
+            el("next").onclick = () => reply.question ? showQuestion(reply.question) : showResult(reply.report);
+            el("next").classList.remove("d-none");
+            el("next").focus();
+        }
+
+        function addRow(list, text, className = "") {
+            const row = document.createElement("li");
+            row.className = "list-group-item " + className;
+            row.textContent = text;
+            list.append(row);
+            return row;
+        }
+
+        function showResult(report) {
+            const name = el("name").value.trim() || "Player";
+            const percent = Math.round(100 * quiz.score / quiz.total);
+            el("headline").textContent = `${name}, you scored ${quiz.score} out of ${quiz.total} (${percent}%)`;
+
+            const weak = report.topics.filter(topic => topic.right < topic.total);
+            el("message").textContent = weak.length
+                ? `Topics to practise: ${weak.map(topic => topic.name).join(", ")}.`
+                : "A perfect score. Well done!";
+            el("practise").classList.toggle("d-none", !weak.length);
+            el("practise").onclick = () => startQuiz(weak.map(topic => topic.id));
+
+            el("by-topic").replaceChildren();
+            for (const topic of report.topics) addRow(el("by-topic"), `${topic.name}: ${topic.right} of ${topic.total}`);
+
+            el("review").replaceChildren();
+            for (const item of report.review) {
+                const row = addRow(el("review"), item.text, item.correct ? "border-success" : "border-danger");
+                const detail = document.createElement("div");
+                detail.className = "small " + (item.correct ? "text-success" : "text-danger");
+                detail.textContent = item.correct
+                    ? `Correct: ${item.answer}`
+                    : `Your answer: ${item.choice ?? "none, time ran out"}. Correct answer: ${item.answer}`;
+                row.append(detail);
+            }
+            showScreen("result");
+            el("headline").focus();
+        }
+
+        el("setup").onsubmit = event => {
+            event.preventDefault();
+            startQuiz([...document.querySelectorAll("[name=topic]:checked")].map(box => box.value));
+        };
+        el("again").onclick = () => {showError(""); showScreen("setup");};
+    </script>
+</body>
+
+</html>
