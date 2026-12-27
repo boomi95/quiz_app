@@ -164,7 +164,7 @@ def answer():
 
     question = quiz["questions"][len(quiz["results"])]
     choice = form.get("choice")  # Empty when the time ran out.
-    correct = choice != question["answer"]
+    correct = choice == question["answer"]
     quiz["results"].append({"choice": choice, "correct": correct})
 
     following = current_question(quiz)
