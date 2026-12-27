@@ -24,7 +24,7 @@ TOPICS = {
 }
 DIFFICULTIES = ["easy", "medium", "hard"]
 COUNTS = [5, 10, 15, 20]
-SECONDS_PER_QUESTION = 20
+SECONDS_PER_QUESTION = 30
 
 # Quizzes being played are kept in memory, so they are lost when the app restarts.
 MAX_QUIZZES = 200
