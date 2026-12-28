@@ -23,7 +23,7 @@ TOPICS = {
     "society_and_culture": "Society & Culture",
 }
 DIFFICULTIES = ["easy", "medium", "hard"]
-COUNTS = [5, 10, 15, 20]
+COUNTS = [5, 10, 15, 20, 25]
 SECONDS_PER_QUESTION = 30
 
 # Quizzes being played are kept in memory, so they are lost when the app restarts.

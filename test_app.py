@@ -76,6 +76,10 @@ class QuizTests(unittest.TestCase):
     def test_too_many_requests(self):
         self.assertIn("Too many quizzes", self.start(status=429).json["error"])
 
+    def test_player_can_choose_25_questions(self):
+        self.start(count=25)
+        self.assertEqual(self.api.call_args.kwargs["params"]["limit"], 25)
+           
     def test_no_internet(self):
         with patch("app.requests.get", side_effect=requests.exceptions.ConnectionError):
             reply = self.browser.post("/start", json={})
