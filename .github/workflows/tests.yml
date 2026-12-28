@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  IMAGE: ghcr.io/boomi95/quiz_app:latest
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -25,3 +28,29 @@ jobs:
 
       - name: Run the unit tests
         run: python test_app.py -v
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+
+      - name: Build the image
+        run: docker build -t $IMAGE .
+
+      - name: Check that the app opens
+        run: |
+          docker run -d --name quiz -p 5005:5005 $IMAGE
+          curl --fail --silent --show-error --output /dev/null --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:5005/
+
+      - name: Publish the image
+        if: github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker push $IMAGE
