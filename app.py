@@ -4,6 +4,7 @@ import secrets
 
 import requests
 from flask import Flask, jsonify, render_template, request
+from question_bank import BUSINESS_QUESTIONS
 
 app = Flask(__name__)
 
@@ -175,6 +176,30 @@ def answer():
         question=following,
         report=None if following else make_report(quiz),
     )
+
+app.json.sort_keys = False
+
+
+@app.get("/api/questions")
+def api_questions():
+    """Our own API: share the business questions, filtered by topic or difficulty."""
+    topic = request.args.get("topic", "").lower()
+    difficulty = request.args.get("difficulty", "").lower()
+    results = [
+        q for q in BUSINESS_QUESTIONS
+        if (not topic or q["topic"] == topic)
+        and (not difficulty or q["difficulty"] == difficulty)
+    ]
+    return jsonify({"count": len(results), "questions": results})
+
+
+@app.get("/api/questions/<int:question_id>")
+def api_one_question(question_id):
+    """Our own API: share one business question."""
+    for q in BUSINESS_QUESTIONS:
+        if q["id"] == question_id:
+            return jsonify(q)
+    return jsonify({"error": "Question not found"}), 404
 
 
 if __name__ == "__main__":

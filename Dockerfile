@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy the app
 COPY app.py .
+COPY question_bank.py .
 COPY templates templates
 
 # Start the app when the container runs
