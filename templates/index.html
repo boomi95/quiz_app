@@ -43,7 +43,7 @@
             </div>
             <fieldset class="form-group">
                 <legend class="h6">Topics <span class="text-muted font-weight-normal">(leave empty for a mix of
-                        all)</span></legend>
+                        all except Business)</span></legend>
                 <div class="row">
                     {% for id, label in topics.items() %}
                     <div class="col-sm-6">
@@ -112,7 +112,7 @@
     </div>
 
     <script>
-        const SECONDS = {{seconds}};
+        const SECONDS = {{ seconds }};
         const el = id => document.getElementById(id);
         let quiz = {};       // The quiz being played: its id, total, score and current question.
         let timer = null;
@@ -134,7 +134,7 @@
             try {
                 response = await fetch(address, {
                     method: "POST",
-                    headers: {"Content-Type": "application/json"},
+                    headers: { "Content-Type": "application/json" },
                     body: JSON.stringify(data),
                 });
                 reply = await response.json();
@@ -154,7 +154,7 @@
                     difficulty: el("difficulty").value,
                     count: Number(el("count").value),
                 });
-                quiz = {id: reply.quiz_id, total: reply.total};
+                quiz = { id: reply.quiz_id, total: reply.total };
                 el("score").textContent = 0;
                 el("progress").style.width = "0%";
                 showScreen("quiz");
@@ -205,7 +205,7 @@
 
             let reply;
             try {
-                reply = await send("/answer", {quiz_id: quiz.id, number: quiz.question.number, choice: choice});
+                reply = await send("/answer", { quiz_id: quiz.id, number: quiz.question.number, choice: choice });
             } catch (error) {
                 showError(error.message);
                 showScreen("setup");
@@ -269,7 +269,7 @@
             event.preventDefault();
             startQuiz([...document.querySelectorAll("[name=topic]:checked")].map(box => box.value));
         };
-        el("again").onclick = () => {showError(""); showScreen("setup");};
+        el("again").onclick = () => { showError(""); showScreen("setup"); };
     </script>
 </body>
 

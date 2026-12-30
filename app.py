@@ -22,6 +22,7 @@ TOPICS = {
     "arts_and_literature": "Arts & Literature",
     "food_and_drink": "Food & Drink",
     "society_and_culture": "Society & Culture",
+    "business": "Business",
 }
 DIFFICULTIES = ["easy", "medium", "hard"]
 COUNTS = [5, 10, 15, 20, 25]
@@ -91,6 +92,45 @@ def fetch_questions(topics, difficulty, count):
         raise QuizError("No questions found for these choices. Please try other topics.")
     return questions
 
+def business_questions(difficulty, count):
+    """Pick random questions from our own question bank."""
+    matching = [q for q in BUSINESS_QUESTIONS if not difficulty or q["difficulty"] == difficulty]
+    questions = []
+    for q in random.sample(matching, min(count, len(matching))):
+        options = [q["answer"], *q["wrong_answers"]]
+        random.shuffle(options)
+        questions.append(
+            {
+                "text": q["question"],
+                "topic": TOPICS["business"],
+                "topic_id": "business",
+                "difficulty": q["difficulty"],
+                "options": options,
+                "answer": q["answer"],
+            }
+        )
+    if not questions:
+        raise QuizError("No business questions found for this difficulty. Please try another one.")
+    return questions
+
+
+def choose_questions(topics, difficulty, count):
+    """Decide where the questions come from: our own bank, The Trivia API, or both."""
+    if "business" not in topics:
+        return fetch_questions(topics, difficulty, count)
+
+    other_topics = [t for t in topics if t != "business"]
+    if not other_topics:
+        return business_questions(difficulty, count)
+
+    own = business_questions(difficulty, max(1, count // len(topics)))
+    questions = own + fetch_questions(other_topics, difficulty, count - len(own))
+    random.shuffle(questions)
+    return questions
+
+
+
+
 
 def current_question(quiz):
     """Return the question to show now, without giving away the answer."""
@@ -144,7 +184,7 @@ def start():
     difficulty = form.get("difficulty") if form.get("difficulty") in DIFFICULTIES else None
     count = form.get("count") if form.get("count") in COUNTS else 10
 
-    quiz = {"questions": fetch_questions(topics, difficulty, count), "results": []}
+    quiz = {"questions": choose_questions(topics, difficulty, count), "results": []}
 
     if len(quizzes) >= MAX_QUIZZES:
         quizzes.pop(next(iter(quizzes)))  # Remove the oldest quiz.
