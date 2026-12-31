@@ -1,0 +1,21 @@
+### 1. Read the finance questions
+GET http://127.0.0.1:5005/api/questions?topic=finance
+
+### 2. Ask for a question that does not exist
+GET http://127.0.0.1:5005/api/questions/9999
+
+### 3. Try to delete without a key
+DELETE http://127.0.0.1:5005/api/questions/1
+
+### 4. Add a question with the key
+POST http://127.0.0.1:5005/api/questions
+Content-Type: application/json
+X-Api-Key: {{$dotenv QUIZ_API_KEY}}
+
+{
+  "topic": "strategy",
+  "difficulty": "easy",
+  "question": "What does the T in SWOT stand for?",
+  "answer": "Threats",
+  "wrong_answers": ["Targets", "Trends", "Tactics"]
+}
