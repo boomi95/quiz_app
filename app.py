@@ -1,9 +1,14 @@
 import logging
+import os
 import random
 import secrets
 
 import requests
-from flask import Flask, jsonify, render_template, request
+from dotenv import load_dotenv
+from flask import Flask, abort, jsonify, make_response, render_template, request
+from question_bank import BUSINESS_QUESTIONS
+
+load_dotenv()
 
 app = Flask(__name__)
 
@@ -21,6 +26,7 @@ TOPICS = {
     "arts_and_literature": "Arts & Literature",
     "food_and_drink": "Food & Drink",
     "society_and_culture": "Society & Culture",
+    "business": "Business",
 }
 DIFFICULTIES = ["easy", "medium", "hard"]
 COUNTS = [5, 10, 15, 20, 25]
@@ -90,6 +96,45 @@ def fetch_questions(topics, difficulty, count):
         raise QuizError("No questions found for these choices. Please try other topics.")
     return questions
 
+def business_questions(difficulty, count):
+    """Pick random questions from our own question bank."""
+    matching = [q for q in BUSINESS_QUESTIONS if not difficulty or q["difficulty"] == difficulty]
+    questions = []
+    for q in random.sample(matching, min(count, len(matching))):
+        options = [q["answer"], *q["wrong_answers"]]
+        random.shuffle(options)
+        questions.append(
+            {
+                "text": q["question"],
+                "topic": TOPICS["business"],
+                "topic_id": "business",
+                "difficulty": q["difficulty"],
+                "options": options,
+                "answer": q["answer"],
+            }
+        )
+    if not questions:
+        raise QuizError("No business questions found for this difficulty. Please try another one.")
+    return questions
+
+
+def choose_questions(topics, difficulty, count):
+    """Decide where the questions come from: our own bank, The Trivia API, or both."""
+    if "business" not in topics:
+        return fetch_questions(topics, difficulty, count)
+
+    other_topics = [t for t in topics if t != "business"]
+    if not other_topics:
+        return business_questions(difficulty, count)
+
+    own = business_questions(difficulty, max(1, count // len(topics)))
+    questions = own + fetch_questions(other_topics, difficulty, count - len(own))
+    random.shuffle(questions)
+    return questions
+
+
+
+
 
 def current_question(quiz):
     """Return the question to show now, without giving away the answer."""
@@ -143,7 +188,7 @@ def start():
     difficulty = form.get("difficulty") if form.get("difficulty") in DIFFICULTIES else None
     count = form.get("count") if form.get("count") in COUNTS else 10
 
-    quiz = {"questions": fetch_questions(topics, difficulty, count), "results": []}
+    quiz = {"questions": choose_questions(topics, difficulty, count), "results": []}
 
     if len(quizzes) >= MAX_QUIZZES:
         quizzes.pop(next(iter(quizzes)))  # Remove the oldest quiz.
@@ -175,6 +220,98 @@ def answer():
         question=following,
         report=None if following else make_report(quiz),
     )
+
+app.json.sort_keys = False
+
+
+@app.get("/api/questions")
+def api_questions():
+    """Our own API: share the business questions, filtered by topic or difficulty."""
+    topic = request.args.get("topic", "").lower()
+    difficulty = request.args.get("difficulty", "").lower()
+    results = [
+        q for q in BUSINESS_QUESTIONS
+        if (not topic or q["topic"] == topic)
+        and (not difficulty or q["difficulty"] == difficulty)
+    ]
+    return jsonify({"count": len(results), "questions": results})
+
+
+@app.get("/api/questions/<int:question_id>")
+def api_one_question(question_id):
+    """Our own API: share one business question."""
+    for q in BUSINESS_QUESTIONS:
+        if q["id"] == question_id:
+            return jsonify(q)
+    return jsonify({"error": "Question not found"}), 404
+
+
+def check_key():
+    """Allow changes only when the caller sends the right key."""
+    expected = os.getenv("QUIZ_API_KEY", "")
+    given = request.headers.get("X-Api-Key", "")
+    if not expected or not secrets.compare_digest(given.encode(), expected.encode()):
+        abort(make_response(jsonify({"error": "API key is missing or wrong"}), 401))
+
+
+def read_question():
+    """Read the question that the caller sent, and check that nothing is missing."""
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    question = {name: data.get(name) for name in ("topic", "difficulty", "question", "answer")}
+    wrong = data.get("wrong_answers")
+
+    problem = None
+    if not all(isinstance(value, str) and value.strip() for value in question.values()):
+        problem = "Please send topic, difficulty, question and answer as text"
+    elif question["difficulty"] not in DIFFICULTIES:
+        problem = "Difficulty must be easy, medium or hard"
+    elif not isinstance(wrong, list) or len(wrong) != 3 or not all(isinstance(w, str) and w.strip() for w in wrong):
+        problem = "Please send exactly 3 wrong_answers as text"
+    elif len({question["answer"], *wrong}) != 4:
+        problem = "All 4 options must be different"
+    if problem:
+        abort(make_response(jsonify({"error": problem}), 400))
+
+    question["topic"] = question["topic"].lower()
+    question["wrong_answers"] = wrong
+    return question
+
+
+def find_question(question_id):
+    """Find one question, or tell the caller that it does not exist."""
+    for q in BUSINESS_QUESTIONS:
+        if q["id"] == question_id:
+            return q
+    abort(make_response(jsonify({"error": "Question not found"}), 404))
+
+
+@app.post("/api/questions")
+def api_add_question():
+    """Our own API: add a question."""
+    check_key()
+    new_id = max((q["id"] for q in BUSINESS_QUESTIONS), default=0) + 1
+    question = {"id": new_id, **read_question()}
+    BUSINESS_QUESTIONS.append(question)
+    return jsonify(question), 201
+
+
+@app.put("/api/questions/<int:question_id>")
+def api_change_question(question_id):
+    """Our own API: change a question."""
+    check_key()
+    question = find_question(question_id)
+    question.update(read_question())
+    return jsonify(question)
+
+
+@app.delete("/api/questions/<int:question_id>")
+def api_delete_question(question_id):
+    """Our own API: delete a question."""
+    check_key()
+    BUSINESS_QUESTIONS.remove(find_question(question_id))
+    return jsonify({"message": "Question deleted"})
+
 
 
 if __name__ == "__main__":

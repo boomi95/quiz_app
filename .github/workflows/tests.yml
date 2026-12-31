@@ -28,6 +28,9 @@ jobs:
 
       - name: Run the unit tests
         run: python test_app.py -v
+        
+      - name: Run the API tests
+        run: python test_api.py -v
 
   docker:
     needs: test
